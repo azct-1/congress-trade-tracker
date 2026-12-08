@@ -27,6 +27,19 @@ Free, official data. No API keys, no paid services.
 
 See [`sample_report.md`](sample_report.md) for the report format. That sample was built from invented test data.
 
+A piece of the sample report (invented test data):
+
+> ## Most bought
+> | Ticker | Trades | Members | Est. $ |
+> |---|---|---|---|
+> | AAPL | 1 | 1 | $8K |
+> | GOOGL | 1 | 1 | $750K |
+>
+> ## Most sold
+> | Ticker | Trades | Members | Est. $ |
+> |---|---|---|---|
+> | NVDA | 1 | 1 | $32K |
+
 ## How it works
 
 ```
@@ -132,6 +145,11 @@ Downloads go into `.cache/` and are reused on the next run, so each file is only
 - **Amounts are ranges by law** ($1,001–$15,000 and so on), so every dollar total is an estimate built from the middle of each range.
 - A description that wraps onto several lines can occasionally end up in the next asset's name. The ticker and amount are not affected.
 - This is a research tool, not investment advice. Trades are reported up to 45 days after they happen.
+
+## What I'd add next
+
+- **Senate filings.** They're on a separate site that requires accepting terms first.
+- **OCR for paper filings**, so scanned reports can be read instead of skipped.
 
 ## Tech
 
