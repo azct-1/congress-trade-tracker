@@ -73,7 +73,9 @@ def test_late_filings_are_counted_on_the_page():
     # Sample trades happen Jan 14 to Mar 1, all filed Mar 5. Only Jan 14 is late
     # (50 days). Jan 20 is 44 days: on time, just under the limit.
     page = build_site(sample_trades(), date(2025, 1, 1), date(2025, 3, 10))
-    assert "1 of 5" in page and "Latest-reported trades" in page
+    assert "1 of 5" in page and "Longest gaps from trade to filing" in page
+    # Never call a filing "late" outright: an amended report can re-list an on-time trade.
+    assert "days late" not in page and "amended reports" in page
 
 
 def test_page_escapes_values_from_filings():

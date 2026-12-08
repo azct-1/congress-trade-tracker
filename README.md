@@ -156,6 +156,7 @@ Downloads go into `.cache/` and are reused on the next run, so each file is only
 - **Paper filings are skipped.** Some members file on paper, and those PDFs are scans with no text. The report counts how many were skipped. Reading them would take OCR.
 - **Amounts are ranges by law** ($1,001–$15,000 and so on), so every dollar total is an estimate built from the middle of each range.
 - A description that wraps onto several lines can occasionally end up in the next asset's name. The ticker and amount are not affected.
+- **Filing speed counts days from the trade to the filing.** An amended report can re-list a trade that was first filed on time, so the page shows trades filed more than 45 days after the trade without calling any one of them late.
 - This is a research tool, not investment advice. Trades are reported up to 45 days after they happen.
 
 ## What I'd add next

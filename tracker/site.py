@@ -167,7 +167,7 @@ def build_site(trades, since, generated_on=None, reports_read=0, skipped=0):
             f'<div class="stat"><div class="n">{_e(speed["median"] if speed["median"] is not None else "-")}</div>'
             '<div class="l">median days to report a trade</div></div>'
             f'<div class="stat late"><div class="n">{late} of {speed["counted"]}</div>'
-            f'<div class="l">reported more than {LATE_AFTER_DAYS} days late</div></div></div>'
+            f'<div class="l">filed more than {LATE_AFTER_DAYS} days after the trade</div></div></div>'
             + _bars(_ticker_rows(trades, "Purchase")[:5], "buy", "No purchases with a ticker.")
         )
     else:
@@ -175,11 +175,14 @@ def build_site(trades, since, generated_on=None, reports_read=0, skipped=0):
 
     speed_rows = [(label, speed[label], f"{speed[label]} trade{'s' if speed[label] != 1 else ''}")
                   for label in ("within 30 days", "31 to 45 days", "late (over 45)")]
+    # Shown as "over 45 days": the law's limit, without calling any one filing late,
+    # because an amended report can re-list a trade that was first filed on time.
+    speed_rows[-1] = ("over 45 days",) + speed_rows[-1][1:]
     slowest = sorted((t for t in trades if (days_to_file(t) or 0) > LATE_AFTER_DAYS),
                      key=days_to_file, reverse=True)[:10]
     slow_table = ""
     if slowest:
-        slow_table = ("<h2 style=\"margin-top:24px\">Latest-reported trades</h2><div class=\"scroll\"><table>"
+        slow_table = ("<h2 style=\"margin-top:24px\">Longest gaps from trade to filing</h2><div class=\"scroll\"><table>"
                       "<tr><th>Member</th><th>Ticker</th><th>Traded</th><th>Filed</th><th>Days</th></tr>"
                       + "".join(f"<tr><td>{_e(t.member)}</td><td class=\"mono\">{_e(t.ticker or '-')}</td>"
                                 f"<td class=\"mono\">{_e(t.trade_date)}</td><td class=\"mono\">{_e(t.filed_date)}</td>"
@@ -211,7 +214,8 @@ def build_site(trades, since, generated_on=None, reports_read=0, skipped=0):
          "Ranked by number of trades reported in this period.",
          _bars(member_rows, "member", "No members traded.")),
         ("speed", "Filing speed", "How fast trades were reported",
-         f"The law allows up to {LATE_AFTER_DAYS} days from the trade to the filing.",
+         f"The law allows up to {LATE_AFTER_DAYS} days from the trade to the filing. Some longer gaps "
+         "may be amended reports that re-list a trade first filed on time.",
          _bars(speed_rows, "speed", "No filing dates.") + slow_table),
         ("latest", "Latest", "Latest trades", "The 25 most recent trades by trade date.", latest_table),
     ]
