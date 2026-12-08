@@ -78,6 +78,7 @@ class Trade:
     amount_range: str    # "$1,001 - $15,000"
     amount_low: int
     amount_high: int     # for "Over $50,000,000" this equals amount_low
+    filed_date: str = ""  # MM/DD/YYYY the report was filed (from the index, not the PDF)
 
     def as_row(self):
         """The trade as a dict, ready for csv.DictWriter."""

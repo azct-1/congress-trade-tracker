@@ -33,6 +33,35 @@ def days_to_disclose(trade):
     return (notified - traded).days if traded and notified else None
 
 
+LATE_AFTER_DAYS = 45   # the STOCK Act's outer limit: file within 45 days of the trade
+
+
+def days_to_file(trade):
+    """How many days passed between the trade and the report being filed.
+
+    Filed more than ``LATE_AFTER_DAYS`` after the trade means the report was late.
+    Returns None when either date is missing.
+    """
+    traded, filed = parse_date(trade.trade_date), parse_date(trade.filed_date)
+    return (filed - traded).days if traded and filed else None
+
+
+def filing_speed(trades):
+    """Group trades by how fast they were reported.
+
+    Returns a dict: {"within 30 days": n, "31 to 45 days": n, "late (over 45)": n,
+    "median": days or None, "counted": n}. Trades with no filing date are left out.
+    """
+    days = sorted(d for d in (days_to_file(t) for t in trades) if d is not None)
+    return {
+        "within 30 days": sum(d <= 30 for d in days),
+        "31 to 45 days": sum(30 < d <= LATE_AFTER_DAYS for d in days),
+        "late (over 45)": sum(d > LATE_AFTER_DAYS for d in days),
+        "median": days[len(days) // 2] if days else None,
+        "counted": len(days),
+    }
+
+
 def top_tickers(trades, transaction="Purchase", limit=10):
     """The tickers with the most trades of one kind.
 

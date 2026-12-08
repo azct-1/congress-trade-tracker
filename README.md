@@ -10,20 +10,31 @@ The data is public under the STOCK Act, but the Clerk of the House publishes it 
 
 Free, official data. No API keys, no paid services.
 
+## See it live
+
+**[Open the live report](https://azct-1.github.io/congress-trade-tracker/)**, rebuilt automatically every Monday.
+
+**How to use it:** This page updates itself every Monday from official U.S. House disclosures. Use the tabs to see the most bought and sold tickers, the most active members, and how long trades took to be reported.
+
+A scheduled GitHub Actions job ([`weekly-report.yml`](.github/workflows/weekly-report.yml)) runs the tests, downloads the last 30 days of filings, builds the page with `python -m tracker --site`, and publishes it to GitHub Pages. If the House site is down that week, the job stops and last week's page stays up.
+
 ## Highlights
 
 - **A real data pipeline.** Download → cache → parse messy PDFs → structured records → analysis → report.
 - **Parsing text that has no clean structure.** These PDFs aren't real tables, and rows wrap across lines. See the [Debugging log](#debugging-log) for how that was solved.
 - **Careful with someone else's server.** It caches every download, waits between requests, has timeouts and size caps, and is locked to one official site.
-- **Tested without the internet.** 21 tests run on invented sample data, on every push, through GitHub Actions.
+- **Runs itself.** A weekly GitHub Actions job rebuilds and publishes the live report. No server, no cost.
+- **Tested without the internet.** 30 tests run on invented sample data, on every push, through GitHub Actions. That includes a test that a booby-trapped asset name can't inject code into the web page.
 - **Honest numbers.** Amounts are legally reported as ranges, so the report labels every dollar figure as an estimate.
 
 ## What you get
 
 `python -m tracker --days 30` writes two files:
 
-- **`output/trades.csv`**, one row per trade: member, district, owner, asset, ticker, purchase/sale, trade date, notification date, amount range, plus low and high dollar bounds
+- **`output/trades.csv`**, one row per trade: member, district, owner, asset, ticker, purchase/sale, trade date, notification date, amount range, low and high dollar bounds, plus the date the report was filed
 - **`output/report.md`**, a short report covering the most bought and most sold tickers, the most active members, the latest trades and how long members took to be notified
+
+Add `--site` to also build **`output/site/index.html`**, the tabbed web page behind the live report, including how many trades were filed more than 45 days after they happened (the legal limit).
 
 See [`sample_report.md`](sample_report.md) for the report format. That sample was built from invented test data.
 
@@ -59,7 +70,8 @@ trades.csv + report.md
 |---|---|
 | `tracker/sources.py` | Downloads the yearly index and each report from `disclosures-clerk.house.gov`. Caches everything locally, waits between requests and identifies itself with a User-Agent |
 | `tracker/parser.py` | Reads the trades out of a report's text |
-| `tracker/analysis.py` | Summary numbers, CSV export and the Markdown report |
+| `tracker/analysis.py` | Summary numbers, filing speed, CSV export and the Markdown report |
+| `tracker/site.py` | The tabbed web page published to GitHub Pages. Every value from a filing is HTML-escaped, and a Content-Security-Policy allows only the page's own script |
 | `tracker/__main__.py` | Command line: filters by date, member and how many reports to download |
 | `tests/` | pytest suite. It uses invented sample data and never touches the internet |
 

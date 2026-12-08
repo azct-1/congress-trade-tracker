@@ -1,0 +1,80 @@
+# Builds and publishes the live report page every Monday, with no one
+# running anything by hand. The page is served by GitHub Pages.
+#
+# What it does:
+#   1. Runs the tests. If any fail, nothing is published.
+#   2. Downloads the last 30 days of House trade reports (official, free, no key).
+#   3. Builds output/site/index.html and trades.csv with `python -m tracker --site`.
+#   4. Publishes that folder to GitHub Pages.
+#   If the House site is down, step 2 fails and last week's page stays up.
+#
+# When it runs:
+#   * Every Monday at 11:17 UTC (about 5 a.m. Central).
+#   * When code in tracker/ or this file is pushed to main, so changes show up right away.
+#   * By hand: Actions tab > weekly report > Run workflow.
+#
+# One-time setup: Settings > Pages > Source: GitHub Actions.
+#
+# Safety notes:
+# * No secrets or API keys. Downloads are locked to disclosures-clerk.house.gov
+#   in the code itself (tracker/sources.py).
+# * The build job can only read the repo. Only the publish job gets permission
+#   to deploy Pages, and it runs nothing but GitHub's official deploy action.
+# * Only GitHub's own official actions are used, pinned to a major version.
+# * Cost: free. Public repos get unlimited Actions minutes and free Pages hosting.
+# * GitHub pauses scheduled jobs on repos with no activity for 60 days. If the
+#   page stops updating, push any small change or click "Run workflow".
+
+name: weekly report
+
+on:
+  schedule:
+    - cron: "17 11 * * 1"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "tracker/**"
+      - ".github/workflows/weekly-report.yml"
+
+permissions:
+  contents: read
+
+# Never run two publishes at once; let a running one finish.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Run tests
+        run: python -m pytest -q
+      - name: Download the last 30 days and build the page
+        # 300 reports is far more than a normal month; it stops a runaway job.
+        run: python -m tracker --days 30 --max-reports 300 --site
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: output/site
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
