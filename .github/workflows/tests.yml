@@ -1,0 +1,36 @@
+# Runs the test suite on GitHub's servers every time code is pushed, and shows
+# the result as the "tests" badge at the top of the README.
+#
+# Safety notes:
+# * permissions: read-only. This workflow can read the code but cannot change
+#   the repo, create releases or touch any settings.
+# * It uses no secrets or API keys.
+# * Only GitHub's own official actions are used, pinned to a major version.
+# * Cost: free. Public repos get unlimited Actions minutes; private repos get
+#   a monthly free allowance, and this run takes about a minute.
+
+name: tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        python-version: ["3.10", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Run tests
+        run: python -m pytest -v

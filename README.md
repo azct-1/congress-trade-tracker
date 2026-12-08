@@ -1,10 +1,22 @@
 # Congress Trade Tracker
 
+[![tests](https://github.com/azct-1/congress-trade-tracker/actions/workflows/tests.yml/badge.svg)](https://github.com/azct-1/congress-trade-tracker/actions/workflows/tests.yml)
+![Python](https://img.shields.io/badge/python-3.10%2B-blue)
+![Security scans](https://img.shields.io/badge/bandit%20%7C%20pip--audit-clean-brightgreen)
+
 **Downloads the stock trades that U.S. House members are legally required to disclose, pulls each trade out of the PDF filings, and summarizes what's being bought and sold.**
 
 The data is public under the STOCK Act, but the Clerk of the House publishes it as one PDF per filing, so you can't sort it, search it or add it up. This tool turns those PDFs into a clean CSV and a one-page report.
 
 Free, official data. No API keys, no paid services.
+
+## Highlights
+
+- **A real data pipeline.** Download → cache → parse messy PDFs → structured records → analysis → report.
+- **Parsing text that has no clean structure.** These PDFs aren't real tables, and rows wrap across lines. See the [Debugging log](#debugging-log) for how that was solved.
+- **Careful with someone else's server.** It caches every download, waits between requests, has timeouts and size caps, and is locked to one official site.
+- **Tested without the internet.** 21 tests run on invented sample data, on every push, through GitHub Actions.
+- **Honest numbers.** Amounts are legally reported as ranges, so the report labels every dollar figure as an estimate.
 
 ## What you get
 
@@ -38,6 +50,31 @@ trades.csv + report.md
 | `tracker/__main__.py` | Command line: filters by date, member and how many reports to download |
 | `tests/` | pytest suite. It uses invented sample data and never touches the internet |
 
+## Debugging log
+
+The bugs worth telling. Each one shows what went wrong, why, how it was fixed, and the test that keeps it fixed.
+
+### 1. Tickers missing and two trades merged into one
+
+- **Symptom:** The first version of the parser gave NVIDIA no ticker. Then it glued the next trade (an Alphabet purchase) onto a bond sale, producing one bogus trade with a nonsense asset name.
+- **Cause:** the PDFs have no real table. Long rows wrap, so the ticker, the asset type or the second half of an amount drops to the next line. The first version matched the whole document as one long string, so wrapped pieces got attached to the wrong trade.
+- **Fix:** described in the next section, "The interesting problem: rows that wrap."
+- **Proof:** `test_parse_every_row_of_the_sample_report` and `test_wrapped_amount_is_rejoined`
+
+### 2. The first trade on every report lost its owner
+
+- **Symptom:** The first trade came out as "T SP Apple Inc." owned by "Self", when it really belonged to the member's spouse.
+- **Cause:** the Clerk's PDFs draw the "TRANSACTIONS" heading in a special font that turns into junk when the text is extracted. A stray "T" survived and was glued onto the first row, so the "SP" (spouse) marker was no longer at the start of the line where the parser looked for it.
+- **Fix:** junk characters are stripped, and any page-header or filer-detail line now resets the half-read text, so nothing above the table can leak into a row.
+- **Proof:** `test_detail_lines_do_not_leak_into_asset_names` (clean asset names) and `test_parse_every_row_of_the_sample_report` (the first trade is owned by Spouse).
+
+### 3. Partial sales left out of "Most sold"
+
+- **Symptom:** NVIDIA was sold in the sample data but didn't appear in the "Most sold" table.
+- **Cause:** the filter checked whether the transaction *started with* "Sale". A partial sale is recorded as "Partial sale", so it was skipped.
+- **Fix:** the filter checks whether the word appears anywhere, so "Partial sale" counts as a sale and "Purchase" stays separate.
+- **Proof:** `test_top_tickers_and_members`. This bug was caught by the test before it ever reached real data.
+
 ## The interesting problem: rows that wrap
 
 PDFs don't contain tables, only text placed on a page. In these filings, long rows wrap:
@@ -60,7 +97,7 @@ Every one of those cases has its own test.
 
 ## Run it
 
-Requires Python 3.9+.
+Requires Python 3.10+.
 
 ```bash
 python -m pip install -r requirements.txt
@@ -73,6 +110,12 @@ python -m pytest                                 # run the tests (no internet ne
 ```
 
 Downloads go into `.cache/` and are reused on the next run, so each file is only downloaded once.
+
+## Design choices
+
+- **Parsing is separate from downloading.** `parser.py` works on plain text, so every parsing rule can be tested in milliseconds without the network.
+- **Each trade is a `dataclass`**, a typed record with named fields, rather than a loose dictionary. That makes the CSV columns and the analysis code hard to get wrong.
+- **Standard library first.** Downloading, unzipping and CSV writing use built-in Python, leaving only two runtime dependencies.
 
 ## Security
 
@@ -92,4 +135,4 @@ Downloads go into `.cache/` and are reused on the next run, so each file is only
 
 ## Tech
 
-Python standard library (`urllib`, `zipfile`, `csv`, `dataclasses`) · `defusedxml` · `pdfplumber` · `pytest`
+Python standard library (`urllib`, `zipfile`, `csv`, `dataclasses`) · `defusedxml` · `pdfplumber` · `pytest` · GitHub Actions
