@@ -1,0 +1,6 @@
+# Congress Trade Tracker - install with: python -m pip install -r requirements.txt
+# Versions are pinned (==) to the exact versions the tests passed with, so an
+# install can never silently pull in a newer, untested or tampered release.
+defusedxml==0.7.1    # safe XML parsing for the House index (blocks XML attacks)
+pdfplumber==0.11.10  # reads the text out of each trade report PDF
+pytest==9.1.1        # runs the tests
