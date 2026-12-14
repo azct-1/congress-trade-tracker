@@ -21,8 +21,8 @@ The five rules (each one becomes a plain-English reason on the page)
 3. CLUSTER     3 or more different members made the same kind of trade
                (buy or sell) in the same stock within 7 days.
 4. COMMITTEE   The member sits on a House committee that oversees the
-               company's industry (industry from the company's SEC filing
-               code, so this match is approximate).
+               company's industry (industry from the S&P 500 company list,
+               so this covers S&P 500 companies and the match is approximate).
 5. PRICE MOVE  In the 30 days after the trade, the stock beat the S&P 500 by
                10 points or more after a purchase, or trailed it by 10
                points or more after a sale.
@@ -43,22 +43,34 @@ CLUSTER_DAYS = 7
 PRICE_WINDOW_DAYS = 30
 PRICE_MOVE_POINTS = 10.0       # percentage points versus the S&P 500
 
-# House committees and the SEC industry codes (SIC) they oversee. Committee
-# IDs are the official ones used by the Clerk and congress-legislators.
-# Ranges are inclusive. This is an approximation, and the page says so.
+# House committees and the industries they oversee, using the official sector
+# and sub-industry names (GICS) from the S&P 500 company list. Committee IDs
+# are the official ones used by the Clerk and congress-legislators. This is an
+# approximation of each committee's jurisdiction, and the page says so.
+#   committee id: (name, whole sectors, single sub-industries)
 COMMITTEE_INDUSTRIES = {
-    "HSBA": ("Financial Services", [(6000, 6799)]),
-    "HSIF": ("Energy and Commerce", [(1311, 1389), (2830, 2836), (2911, 2911), (3841, 3851),
-                                     (4800, 4899), (4900, 4991), (5912, 5912), (8000, 8099)]),
-    "HSAS": ("Armed Services", [(3480, 3489), (3720, 3729), (3760, 3769), (3812, 3812)]),
-    "HSAG": ("Agriculture", [(100, 999), (2000, 2099), (2870, 2879)]),
-    "HSPW": ("Transportation and Infrastructure", [(1600, 1629), (4000, 4799)]),
-    "HSII": ("Natural Resources", [(1000, 1499)]),
-    "HSSY": ("Science, Space, and Technology", [(3570, 3579), (3670, 3679), (3760, 3769),
-                                                (7370, 7379)]),
-    "HLIG": ("Intelligence", [(3570, 3579), (3670, 3679), (3812, 3812), (7370, 7379)]),
-    "HSHM": ("Homeland Security", [(3480, 3489), (3812, 3812)]),
-    "HSWM": ("Ways and Means", [(6324, 6324), (8000, 8099)]),
+    "HSBA": ("Financial Services", {"Financials", "Real Estate"}, set()),
+    "HSIF": ("Energy and Commerce", {"Energy", "Health Care", "Utilities"},
+             {"Integrated Telecommunication Services", "Wireless Telecommunication Services",
+              "Cable & Satellite", "Broadcasting", "Automobile Manufacturers"}),
+    "HSAS": ("Armed Services", set(), {"Aerospace & Defense"}),
+    "HSAG": ("Agriculture", set(), {"Agricultural Products & Services", "Fertilizers & Agricultural Chemicals",
+                                    "Packaged Foods & Meats", "Agricultural & Farm Machinery",
+                                    "Food Distributors", "Tobacco"}),
+    "HSPW": ("Transportation and Infrastructure", set(),
+             {"Passenger Airlines", "Air Freight & Logistics", "Cargo Ground Transportation",
+              "Passenger Ground Transportation", "Rail Transportation", "Construction & Engineering",
+              "Construction Machinery & Heavy Transportation Equipment", "Construction Materials",
+              "Water Utilities", "Hotels, Resorts & Cruise Lines"}),
+    "HSII": ("Natural Resources", set(), {"Oil & Gas Exploration & Production", "Integrated Oil & Gas",
+                                          "Copper", "Gold", "Steel", "Timber REITs"}),
+    "HSSY": ("Science, Space, and Technology", {"Information Technology"}, {"Aerospace & Defense"}),
+    "HLIG": ("Intelligence", {"Information Technology"}, {"Aerospace & Defense", "Interactive Media & Services"}),
+    "HSHM": ("Homeland Security", set(), {"Aerospace & Defense", "Systems Software", "Passenger Airlines"}),
+    "HSWM": ("Ways and Means", set(), {"Managed Health Care", "Health Care Services", "Health Care Facilities",
+                                       "Life & Health Insurance"}),
+    "HSJU": ("Judiciary", set(), {"Interactive Media & Services", "Broadline Retail"}),
+    "HSED": ("Education and Workforce", set(), {"Human Resource & Employment Services"}),
 }
 
 
@@ -93,19 +105,19 @@ def committee_overlap(trade, committees, industries):
     """Names of the member's committees that oversee this company's industry.
 
     ``committees`` maps "CA11" -> ["HSBA", ...]; ``industries`` maps a ticker to
-    (sic_code, "National Commercial Banks").
+    (sector, sub_industry), e.g. ("Financials", "Diversified Banks").
 
     >>> committee_overlap(type("T", (), {"state_district": "ZZ01", "ticker": "JPM"})(),
-    ...                   {"ZZ01": ["HSBA"]}, {"JPM": (6021, "National Commercial Banks")})
+    ...                   {"ZZ01": ["HSBA"]}, {"JPM": ("Financials", "Diversified Banks")})
     ['Financial Services']
     """
     if not trade.ticker or trade.ticker not in industries:
         return []
-    sic = industries[trade.ticker][0]
+    sector, sub_industry = industries[trade.ticker]
     names = []
     for committee in committees.get(trade.state_district, []):
-        name, ranges = COMMITTEE_INDUSTRIES.get(committee, ("", []))
-        if any(low <= sic <= high for low, high in ranges):
+        name, sectors, subs = COMMITTEE_INDUSTRIES.get(committee, ("", set(), set()))
+        if sector in sectors or sub_industry in subs:
             names.append(name)
     return names
 
@@ -173,7 +185,7 @@ def flag_trades(trades, committees=None, industries=None, prices=None, today=Non
         if committees and industries:
             names = committee_overlap(trade, committees, industries)
             if names:
-                industry = industries[trade.ticker][1].title()
+                industry = industries[trade.ticker][1]
                 reasons.append(Reason("committee", f"On {' and '.join(names)}, which oversees "
                                                    f"{trade.ticker}'s industry ({industry})"))
         when = parse_date(trade.trade_date)

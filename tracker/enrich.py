@@ -13,9 +13,11 @@ Where the data comes from (all free, public, no account or API key)
 ------------------------------------------------------------------
 * Committee rosters: the congress-legislators project on GitHub, a public,
   regularly updated dataset of current members and their committee seats.
-* Company industries: the SEC's own ticker list and each company's filing
-  profile (sec.gov / data.sec.gov). The SEC asks for a User-Agent that names
-  the tool and a contact address, and for no more than 10 requests a second.
+* Company industries: the open S&P 500 company list (datasets/s-and-p-500-
+  companies on GitHub), which gives each company's official GICS sector and
+  sub-industry and is updated daily. One small CSV covers every company.
+  (The SEC's own industry codes were tried first, but sec.gov refuses
+  requests from GitHub's servers.)
 * Daily closing prices: Stooq's CSV download, with SPY (an S&P 500 fund) as
   the market benchmark. Since March 2026 Stooq asks for a free API key. The
   key is read from the STOOQ_APIKEY environment variable (a GitHub Actions
@@ -50,14 +52,12 @@ LEGISLATORS_URL = ("https://raw.githubusercontent.com/unitedstates/congress-legi
                    "gh-pages/legislators-current.json")
 MEMBERSHIP_URL = ("https://raw.githubusercontent.com/unitedstates/congress-legislators/"
                   "gh-pages/committee-membership-current.json")
-SEC_TICKERS_URL = "https://www.sec.gov/files/company_tickers.json"
-SEC_PROFILE_URL = "https://data.sec.gov/submissions/CIK{cik:010d}.json"
+INDUSTRIES_URL = ("https://raw.githubusercontent.com/datasets/s-and-p-500-companies/"
+                  "main/data/constituents.csv")
 PRICES_URL = "https://stooq.com/q/d/l/?s={symbol}.us&i=d&d1={start:%Y%m%d}&d2={end:%Y%m%d}&apikey={key}"
 PRICE_KEY_ENV = "STOOQ_APIKEY"
 
-ENRICH_HOSTS = ("raw.githubusercontent.com", "www.sec.gov", "data.sec.gov", "stooq.com")
-# The SEC asks for "Name email" and refuses requests that don't look like that.
-SEC_USER_AGENT = "Alex Turner 185873162+azct-1@users.noreply.github.com"
+ENRICH_HOSTS = ("raw.githubusercontent.com", "stooq.com")
 MAX_BYTES = 20 * 1024 * 1024
 MAX_TICKERS = 250                # a normal month has far fewer; stops a runaway job
 TICKER = re.compile(r"^[A-Z]{1,5}([.-][A-Z]{1,2})?$")
@@ -134,29 +134,32 @@ def load_committees(cache_dir):
 # ------------------------------------------------------------------ industries
 
 
-def load_industries(tickers, cache_dir):
-    tickers = sorted({t for t in tickers if safe_ticker(t)})[:MAX_TICKERS]
-    try:
-        listing = json.loads(_get(SEC_TICKERS_URL, os.path.join(cache_dir, "sec_tickers.json"),
-                                  SEC_USER_AGENT))
-        cik_of = {row["ticker"].upper(): int(row["cik_str"]) for row in listing.values()}
-    except FAILURES as error:
-        return {}, f"SEC industry codes were unavailable this week, so rule 4 was skipped ({why(error)})."
+def parse_industries(text):
+    """The S&P 500 CSV -> {"JPM": ("Financials", "Diversified Banks"), ...}.
 
-    industries = {}
-    for ticker in tickers:
-        cik = cik_of.get(ticker.replace(".", "-")) or cik_of.get(ticker)
-        if not cik:
-            continue                      # funds, bonds and foreign listings often have none
-        try:
-            profile = json.loads(_get(SEC_PROFILE_URL.format(cik=cik),
-                                      os.path.join(cache_dir, "sec", f"{cik}.json"),
-                                      SEC_USER_AGENT, delay=0.15))
-            if str(profile.get("sic", "")).isdigit():
-                industries[ticker] = (int(profile["sic"]), profile.get("sicDescription", ""))
-        except FAILURES:
-            continue
-    return industries, f"SEC industry codes found for {len(industries)} of {len(tickers)} tickers."
+    >>> parse_industries("Symbol,Security,GICS Sector,GICS Sub-Industry\\nJPM,JPMorgan,Financials,Diversified Banks\\n")
+    {'JPM': ('Financials', 'Diversified Banks')}
+    """
+    found = {}
+    for row in csv.DictReader(io.StringIO(text)):
+        ticker = (row.get("Symbol") or "").strip()
+        if safe_ticker(ticker) and row.get("GICS Sector"):
+            found[ticker] = (row["GICS Sector"].strip(), (row.get("GICS Sub-Industry") or "").strip())
+    return found
+
+
+def load_industries(tickers, cache_dir):
+    tickers = {t for t in tickers if safe_ticker(t)}
+    try:
+        listing = parse_industries(_get(INDUSTRIES_URL, os.path.join(cache_dir, "sp500.csv"))
+                                   .decode("utf-8", "replace"))
+        if not listing:
+            raise ValueError("empty company list")
+    except FAILURES as error:
+        return {}, f"Industry data was unavailable this week, so rule 4 was skipped ({why(error)})."
+    industries = {t: listing[t] for t in tickers if t in listing}
+    return industries, (f"Industries matched for {len(industries)} of {len(tickers)} tickers "
+                        "(S&P 500 companies only).")
 
 
 # ------------------------------------------------------------------ prices

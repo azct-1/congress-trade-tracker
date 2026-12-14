@@ -174,7 +174,7 @@ FLAG_RULES = [
     "Options: calls or puts, which pay off more when the timing is right.",
     "Cluster: 3 or more members made the same kind of trade in the same stock within 7 days.",
     "Committee: the member sits on a House committee that oversees the company's industry "
-    "(matched by SEC industry code, so approximate).",
+    "(matched by industry for S&P 500 companies, so approximate).",
     "Price move: in the 30 days after the trade, the stock beat the S&P 500 by 10 points or more "
     "after a purchase, or trailed it by 10 points or more after a sale.",
 ]

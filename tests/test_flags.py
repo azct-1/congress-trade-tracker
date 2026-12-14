@@ -71,11 +71,11 @@ def test_cluster_needs_three_different_members_same_side_within_7_days():
 def test_committee_rule_matches_by_district_and_industry():
     trade = make_trade(ticker="JPM", state_district="ZZ01")
     committees = {"ZZ01": ["HSBA", "HSAG"]}
-    industries = {"JPM": (6021, "NATIONAL COMMERCIAL BANKS")}
+    industries = {"JPM": ("Financials", "Diversified Banks")}
     assert committee_overlap(trade, committees, industries) == ["Financial Services"]
     reason = flag_trades([trade], committees, industries)[0].reasons[0]
     assert reason.code == "committee"
-    assert "Financial Services" in reason.text and "National Commercial Banks" in reason.text
+    assert "Financial Services" in reason.text and "Diversified Banks" in reason.text
     # Same trade, member not on a matching committee: no flag.
     assert flag_trades([trade], {"ZZ01": ["HSAG"]}, industries) == []
 
@@ -187,3 +187,21 @@ def test_redirects_to_other_sites_are_refused():
     request = urllib.request.Request("https://www.sec.gov/files/company_tickers.json")
     with pytest.raises(UnsafeDataError):
         handler.redirect_request(request, None, 302, "Found", {}, "https://evil.example.com/x")
+
+
+def test_committee_mapping_by_sector_and_sub_industry():
+    lmt = make_trade(ticker="LMT")
+    nvda = make_trade(ticker="NVDA")
+    industries = {"LMT": ("Industrials", "Aerospace & Defense"), "NVDA": ("Information Technology", "Semiconductors")}
+    assert committee_overlap(lmt, {"ZZ01": ["HSAS", "HSAG"]}, industries) == ["Armed Services"]
+    assert committee_overlap(nvda, {"ZZ01": ["HLIG"]}, industries) == ["Intelligence"]
+    assert committee_overlap(nvda, {"ZZ01": ["HSAS"]}, industries) == []
+
+
+def test_parse_industries_skips_bad_rows():
+    text = ("Symbol,Security,GICS Sector,GICS Sub-Industry\n"
+            "JPM,JPMorgan Chase,Financials,Diversified Banks\n"
+            "../x,Bad,Financials,Diversified Banks\n"
+            "BRK.B,Berkshire Hathaway,Financials,Multi-Sector Holdings\n")
+    assert enrich.parse_industries(text) == {"JPM": ("Financials", "Diversified Banks"),
+                                             "BRK.B": ("Financials", "Multi-Sector Holdings")}
