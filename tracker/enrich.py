@@ -11,8 +11,8 @@ weekly report still builds, it just skips that rule for the week.
 
 Where the data comes from (all free, public, no account or API key)
 ------------------------------------------------------------------
-* Committee rosters: the congress-legislators project (theunitedstates.io),
-  a public dataset of current members and their committee seats.
+* Committee rosters: the congress-legislators project on GitHub, a public,
+  regularly updated dataset of current members and their committee seats.
 * Company industries: the SEC's own ticker list and each company's filing
   profile (sec.gov / data.sec.gov). The SEC asks for a User-Agent that names
   the tool and a contact address, and for no more than 10 requests a second.
@@ -45,17 +45,19 @@ from datetime import date, datetime, timedelta
 
 from .sources import UnsafeDataError, download
 
-LEGISLATORS_URL = "https://theunitedstates.io/congress-legislators/legislators-current.json"
-MEMBERSHIP_URL = "https://theunitedstates.io/congress-legislators/committee-membership-current.json"
+# Published on the project's gh-pages branch (its old theunitedstates.io address is gone).
+LEGISLATORS_URL = ("https://raw.githubusercontent.com/unitedstates/congress-legislators/"
+                   "gh-pages/legislators-current.json")
+MEMBERSHIP_URL = ("https://raw.githubusercontent.com/unitedstates/congress-legislators/"
+                  "gh-pages/committee-membership-current.json")
 SEC_TICKERS_URL = "https://www.sec.gov/files/company_tickers.json"
 SEC_PROFILE_URL = "https://data.sec.gov/submissions/CIK{cik:010d}.json"
 PRICES_URL = "https://stooq.com/q/d/l/?s={symbol}.us&i=d&d1={start:%Y%m%d}&d2={end:%Y%m%d}&apikey={key}"
 PRICE_KEY_ENV = "STOOQ_APIKEY"
 
-ENRICH_HOSTS = ("theunitedstates.io", "unitedstates.github.io", "www.sec.gov", "data.sec.gov",
-                "stooq.com")
-SEC_USER_AGENT = ("congress-trade-tracker (github.com/azct-1/congress-trade-tracker) "
-                  "185873162+azct-1@users.noreply.github.com")
+ENRICH_HOSTS = ("raw.githubusercontent.com", "www.sec.gov", "data.sec.gov", "stooq.com")
+# The SEC asks for "Name email" and refuses requests that don't look like that.
+SEC_USER_AGENT = "Alex Turner 185873162+azct-1@users.noreply.github.com"
 MAX_BYTES = 20 * 1024 * 1024
 MAX_TICKERS = 250                # a normal month has far fewer; stops a runaway job
 TICKER = re.compile(r"^[A-Z]{1,5}([.-][A-Z]{1,2})?$")
@@ -69,6 +71,15 @@ def safe_ticker(ticker):
     ('BRK.B', None, None)
     """
     return ticker if ticker and TICKER.match(ticker) else None
+
+
+def why(error):
+    """A short, safe description of a failure for the page: type and HTTP code only.
+
+    Never includes the address, so a key in a URL can't leak into the page.
+    """
+    code = getattr(error, "code", None)
+    return f"{type(error).__name__} {code}" if code else type(error).__name__
 
 
 def _get(url, cache_path, user_agent=None, delay=0.2):
@@ -117,7 +128,7 @@ def load_committees(cache_dir):
         seats = seats_by_district(legislators, membership)
         return seats, f"Committee rosters loaded for {len(seats)} districts."
     except FAILURES as error:
-        return {}, f"Committee rosters were unavailable this week, so rule 4 was skipped ({type(error).__name__})."
+        return {}, f"Committee rosters were unavailable this week, so rule 4 was skipped ({why(error)})."
 
 
 # ------------------------------------------------------------------ industries
@@ -130,7 +141,7 @@ def load_industries(tickers, cache_dir):
                                   SEC_USER_AGENT))
         cik_of = {row["ticker"].upper(): int(row["cik_str"]) for row in listing.values()}
     except FAILURES as error:
-        return {}, f"SEC industry codes were unavailable this week, so rule 4 was skipped ({type(error).__name__})."
+        return {}, f"SEC industry codes were unavailable this week, so rule 4 was skipped ({why(error)})."
 
     industries = {}
     for ticker in tickers:
