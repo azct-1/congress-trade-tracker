@@ -9,17 +9,24 @@ Command line entry point.
 Output (in the --out folder):
     trades.csv   every trade, one row each
     report.md    summary: most bought / sold, most active members, latest trades
-    site/        with --site: index.html + trades.csv, the page GitHub Pages serves
+    site/        with --site: index.html, trades.csv and flags.csv, the page GitHub Pages serves
+
+With --site, trades are also checked against the flag rules in tracker/flags.py,
+using free public data from tracker/enrich.py. Add --no-enrich to skip the
+outside data (the large, options and cluster rules still run).
 """
 
 import argparse
+import csv
 import os
 import shutil
 import sys
 import urllib.error
 from datetime import date, datetime, timedelta
 
-from .analysis import markdown_report, save_csv
+from .analysis import markdown_report, parse_date, save_csv
+from .enrich import load_committees, load_industries, load_prices
+from .flags import flag_trades, flags_csv_rows
 from .parser import parse_trades, pdf_text
 from .site import build_site
 from .sources import UnsafeDataError, load_index, load_ptr_pdf
@@ -69,6 +76,45 @@ def years_to_read(since, today, year=None):
     return list(range(since.year, today.year + 1))
 
 
+def run_flags(trades, cache_dir, today, enrich=True):
+    """Load the outside data (unless ``enrich`` is False) and apply the flag rules.
+
+    Returns (flagged trades, notes for the page). Outside data never stops the run.
+    """
+    committees = industries = prices = None
+    notes = []
+    if enrich and trades:
+        cache = os.path.join(cache_dir, "enrich")
+        tickers = {t.ticker for t in trades if t.ticker}
+        committees, note = load_committees(cache)
+        notes.append(note)
+        industries, note = load_industries(tickers, cache)
+        notes.append(note)
+        earliest = min((parse_date(t.trade_date) for t in trades if parse_date(t.trade_date)),
+                       default=today)
+        prices, note = load_prices(tickers, earliest, cache, today)
+        notes.append(note)
+        for line in notes:
+            print(line)
+    elif not enrich:
+        notes.append("Outside data was switched off for this run, so the committee and price rules were skipped.")
+    flagged = flag_trades(trades, committees, industries, prices)
+    print(f"{len(flagged)} trade(s) flagged as worth a closer look")
+    return flagged, notes
+
+
+def save_flags_csv(flagged, path):
+    """Write the flagged trades, one row each, with their reasons."""
+    rows = list(flags_csv_rows(flagged))
+    with open(path, "w", newline="", encoding="utf-8") as handle:
+        if rows:
+            writer = csv.DictWriter(handle, fieldnames=list(rows[0]))
+            writer.writeheader()
+            writer.writerows(rows)
+        else:
+            handle.write("No trades were flagged in this period.\n")
+
+
 def main(argv=None):
     """Download, parse and summarize. Returns a process exit code."""
     parser = argparse.ArgumentParser(prog="tracker",
@@ -84,6 +130,8 @@ def main(argv=None):
     parser.add_argument("--cache", default=".cache", help="folder for downloaded files")
     parser.add_argument("--site", action="store_true",
                         help="also build the web page in OUT/site (used by the weekly job)")
+    parser.add_argument("--no-enrich", action="store_true",
+                        help="skip the outside data for the committee and price flags")
     args = parser.parse_args(argv)
 
     today = date.today()
@@ -129,8 +177,10 @@ def main(argv=None):
     if args.site:
         site = os.path.join(args.out, "site")
         os.makedirs(site, exist_ok=True)
+        flagged, notes = run_flags(trades, args.cache, today, enrich=not args.no_enrich)
+        save_flags_csv(flagged, os.path.join(site, "flags.csv"))
         with open(os.path.join(site, "index.html"), "w", encoding="utf-8") as handle:
-            handle.write(build_site(trades, since, today, read, skipped))
+            handle.write(build_site(trades, since, today, read, skipped, flagged, notes))
         shutil.copy(os.path.join(args.out, "trades.csv"), os.path.join(site, "trades.csv"))
         print(f"Web page written to {site}/index.html")
     print(f"\n{len(trades)} trade(s) saved to {args.out}/trades.csv and {args.out}/report.md")

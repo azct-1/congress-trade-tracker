@@ -22,6 +22,8 @@ Safety (this file talks to the internet, so it is the one place to lock down)
 ------------------------------------------------------------------------------
 * Downloads are only allowed over HTTPS from ONE host, the official Clerk site
   (``ALLOWED_HOST``). Any other address is refused before a connection is made.
+* Redirects are checked too: if a server answers "go to this other address",
+  that address must pass the same host check, or the download stops.
 * Every download has a size cap and a timeout, so a broken or hostile server
   can't fill the disk or hang the program.
 * DocIDs and years from the index are checked to be plain numbers before they
@@ -60,11 +62,16 @@ class UnsafeDataError(ValueError):
     """Raised when an address or a value from the index fails a safety check."""
 
 
-def check_url(url):
-    """Refuse anything that isn't HTTPS on the official Clerk host."""
+def check_url(url, allowed_hosts=(ALLOWED_HOST,)):
+    """Refuse anything that isn't HTTPS on one of ``allowed_hosts``.
+
+    The default is the official Clerk site only. tracker/enrich.py passes its
+    own short list for the three extra public data sources the flags use.
+    """
     parts = urllib.parse.urlsplit(url)
-    if parts.scheme != "https" or parts.hostname != ALLOWED_HOST:
-        raise UnsafeDataError(f"Refusing to download from {url!r}: only https://{ALLOWED_HOST}")
+    if parts.scheme != "https" or parts.hostname not in allowed_hosts:
+        raise UnsafeDataError(f"Refusing to download from {url!r}: only https://"
+                              + " or https://".join(allowed_hosts))
 
 
 def check_doc_id(doc_id):
@@ -101,28 +108,46 @@ class Filing:
         return PTR_URL.format(year=int(self.year), doc_id=check_doc_id(self.doc_id))
 
 
-def download(url, cache_path):
+class _CheckedRedirects(urllib.request.HTTPRedirectHandler):
+    """Follow a redirect only if the new address passes check_url as well.
+
+    Without this, urllib would follow a redirect to ANY site, quietly getting
+    around the host allowlist.
+    """
+
+    def __init__(self, allowed_hosts):
+        super().__init__()
+        self.allowed_hosts = allowed_hosts
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        check_url(newurl, self.allowed_hosts)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def download(url, cache_path, allowed_hosts=(ALLOWED_HOST,), user_agent=USER_AGENT,
+             delay=DELAY_SECONDS, max_bytes=MAX_DOWNLOAD_BYTES):
     """Return the bytes at ``url``, using ``cache_path`` if it already exists.
 
     Raises urllib.error.URLError / HTTPError when the download fails, so the
     caller can decide whether to skip the file or stop.
     """
-    check_url(url)
+    check_url(url, allowed_hosts)
     if os.path.exists(cache_path):
         with open(cache_path, "rb") as handle:
             return handle.read()
-    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    request = urllib.request.Request(url, headers={"User-Agent": user_agent})
     # The scheme and host were checked by check_url above, so this can only
-    # ever reach the official Clerk site over HTTPS.
-    with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:  # nosec B310
+    # ever reach an allowed host over HTTPS.
+    opener = urllib.request.build_opener(_CheckedRedirects(allowed_hosts))
+    with opener.open(request, timeout=TIMEOUT_SECONDS) as response:  # nosec B310
         # Read one byte more than the cap: if that byte exists, the file is too big.
-        data = response.read(MAX_DOWNLOAD_BYTES + 1)
-        if len(data) > MAX_DOWNLOAD_BYTES:
-            raise UnsafeDataError(f"{url} is larger than {MAX_DOWNLOAD_BYTES:,} bytes")
+        data = response.read(max_bytes + 1)
+        if len(data) > max_bytes:
+            raise UnsafeDataError(f"{url} is larger than {max_bytes:,} bytes")
     os.makedirs(os.path.dirname(cache_path), exist_ok=True)
     with open(cache_path, "wb") as handle:
         handle.write(data)
-    time.sleep(DELAY_SECONDS)       # only after a real download, not a cache hit
+    time.sleep(delay)               # only after a real download, not a cache hit
     return data
 
 

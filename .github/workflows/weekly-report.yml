@@ -4,7 +4,9 @@
 # What it does:
 #   1. Runs the tests. If any fail, nothing is published.
 #   2. Downloads the last 30 days of House trade reports (official, free, no key).
-#   3. Builds output/site/index.html and trades.csv with `python -m tracker --site`.
+#   3. Builds output/site/index.html, trades.csv and flags.csv with
+#      `python -m tracker --site`, checking every trade against the flag rules
+#      in tracker/flags.py (free public committee and SEC industry data).
 #   4. Publishes that folder to GitHub Pages.
 #   If the House site is down, step 2 fails and last week's page stays up.
 #
@@ -16,8 +18,11 @@
 # One-time setup: Settings > Pages > Source: GitHub Actions.
 #
 # Safety notes:
-# * No secrets or API keys. Downloads are locked to disclosures-clerk.house.gov
-#   in the code itself (tracker/sources.py).
+# * Downloads are locked in the code to a short list of official hosts
+#   (tracker/sources.py and tracker/enrich.py), and redirects are checked too.
+# * The only secret is optional: STOOQ_APIKEY, a free key for the price flag.
+#   If it isn't set, that one rule is skipped and the page says so. GitHub
+#   hides secret values in logs, and the code never prints or saves it.
 # * The build job can only read the repo. Only the publish job gets permission
 #   to deploy Pages, and it runs nothing but GitHub's official deploy action.
 # * Only GitHub's own official actions are used, pinned to a major version.
@@ -58,8 +63,10 @@ jobs:
         run: python -m pip install -r requirements.txt
       - name: Run tests
         run: python -m pytest -q
-      - name: Download the last 30 days and build the page
+      - name: Download the last 30 days, flag trades and build the page
         # 300 reports is far more than a normal month; it stops a runaway job.
+        env:
+          STOOQ_APIKEY: ${{ secrets.STOOQ_APIKEY }}
         run: python -m tracker --days 30 --max-reports 300 --site
       - uses: actions/upload-pages-artifact@v3
         with:

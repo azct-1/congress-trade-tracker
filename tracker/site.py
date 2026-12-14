@@ -33,7 +33,8 @@ SOURCE_URL = "https://disclosures-clerk.house.gov/FinancialDisclosure"
 HOW_TO_USE = (
     "This page updates itself every Monday from official U.S. House disclosures. "
     "Use the tabs to see the most bought and sold tickers, the most active members, "
-    "and how long trades took to be reported."
+    "and how long trades took to be reported. The Flags tab marks trades worth a closer look "
+    "and says exactly why."
 )
 
 # The tab script. Its SHA-256 hash goes in the Content-Security-Policy, so the
@@ -109,6 +110,18 @@ td.mono{font-family:"IBM Plex Mono",ui-monospace,monospace;white-space:nowrap}
 .scroll{overflow-x:auto}
 .P{color:var(--buy);font-weight:600} .S{color:var(--sell);font-weight:600}
 .empty{background:var(--card);padding:24px;color:var(--muted)}
+.why{display:flex;flex-wrap:wrap;gap:4px}
+.why span{font-size:13px;background:var(--bar);border-radius:4px;padding:2px 8px}
+.owner{color:var(--muted);font-size:13px;font-weight:400}
+.flags{list-style:none;margin:0 0 12px;padding:0}
+.flags li{padding:12px 0;border-bottom:1px solid var(--rule)}
+.flags .who{font-weight:600}
+.flags .what{color:var(--muted);font-size:14px;margin:2px 0 8px}
+.flags .what b{color:var(--ink)}
+.mono{font-family:"IBM Plex Mono",ui-monospace,monospace}
+.note a{color:var(--accent)}
+.rules{margin:0 0 16px;padding-left:20px;color:var(--muted);font-size:14px}
+.rules li{margin:2px 0}
 footer{margin-top:48px;padding-top:16px;border-top:1px solid var(--rule);color:var(--muted);font-size:14px}
 footer a,.sub a{color:var(--accent)}
 @media (max-width:520px){.stat{padding:12px}.stat .n{font-size:26px}
@@ -152,8 +165,48 @@ def _panel(key, title, note, body):
             f"<h2>{_e(title)}</h2><p class=\"note\">{_e(note)}</p>{body}</section>")
 
 
-def build_site(trades, since, generated_on=None, reports_read=0, skipped=0):
-    """Return the full HTML page for these trades."""
+# Shown above the Flags table, word for word, so readers know what a flag is.
+FLAG_DISCLAIMER = ("A flag means a trade matches a pattern worth a closer look. It is not evidence of "
+                   "wrongdoing: disclosures show what was traded and when, not what anyone knew. "
+                   "The same rules apply to every member.")
+FLAG_RULES = [
+    "Large: a reported amount of $250,001 or more.",
+    "Options: calls or puts, which pay off more when the timing is right.",
+    "Cluster: 3 or more members made the same kind of trade in the same stock within 7 days.",
+    "Committee: the member sits on a House committee that oversees the company's industry "
+    "(matched by SEC industry code, so approximate).",
+    "Price move: in the 30 days after the trade, the stock beat the S&P 500 by 10 points or more "
+    "after a purchase, or trailed it by 10 points or more after a sale.",
+]
+
+
+def _flags_panel(flagged, notes):
+    rules = "<ul class=\"rules\">" + "".join(f"<li>{_e(r)}</li>" for r in FLAG_RULES) + "</ul>"
+    data_notes = ("<ul class=\"rules\">" + "".join(f"<li>{_e(n)}</li>" for n in notes) + "</ul>") if notes else ""
+    if not flagged:
+        return rules + data_notes + '<p class="empty">No trades matched a flag rule in this period.</p>'
+    cards = []
+    for item in flagged[:50]:
+        t = item.trade
+        owner = "" if t.owner in ("", "Self") else f' <span class="owner">{_e(t.owner)} trade</span>'
+        why = "".join(f"<span>{_e(r.text)}</span>" for r in item.reasons)
+        cards.append(f'<li><div class="who">{_e(t.member)}{owner}</div>'
+                     f'<div class="what"><b class="mono">{_e(t.ticker or t.asset[:28])}</b> · '
+                     f'<span class="{_e(t.transaction[:1])}">{_e(t.transaction)}</span> · '
+                     f'<span class="mono">{_e(t.amount_range)}</span> · traded {_e(t.trade_date)}</div>'
+                     f'<div class="why">{why}</div></li>')
+    more = (f'<p class="note">Showing the top 50 of {len(flagged)}. All of them are in '
+            '<a href="flags.csv">flags.csv</a>.</p>') if len(flagged) > 50 else \
+        '<p class="note">Download them: <a href="flags.csv">flags.csv</a>.</p>'
+    return rules + data_notes + '<ul class="flags">' + "".join(cards) + "</ul>" + more
+
+
+def build_site(trades, since, generated_on=None, reports_read=0, skipped=0, flagged=None, flag_notes=()):
+    """Return the full HTML page for these trades.
+
+    ``flagged`` is the output of flags.flag_trades (None hides the Flags tab);
+    ``flag_notes`` are one-line notes about which outside data loaded this week.
+    """
     generated_on = generated_on or date.today()
     members = {t.member for t in trades}
     speed = filing_speed(trades)
@@ -204,6 +257,8 @@ def build_site(trades, since, generated_on=None, reports_read=0, skipped=0):
     panels = [
         ("overview", "Overview", "Overview",
          "Top five purchases by number of trades, below the totals.", overview),
+    ] + ([("flags", f"Flags ({len(flagged)})", "Worth a closer look", FLAG_DISCLAIMER,
+           _flags_panel(flagged, flag_notes))] if flagged is not None else []) + [
         ("bought", "Bought", "Most bought tickers",
          "Ranked by number of purchases. Dollar figures are estimates.",
          _bars(_ticker_rows(trades, "Purchase"), "buy", "No purchases with a ticker.")),

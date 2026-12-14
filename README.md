@@ -14,9 +14,25 @@ Free, official data. No API keys, no paid services.
 
 **[Open the live report](https://azct-1.github.io/congress-trade-tracker/)**, rebuilt automatically every Monday.
 
-**How to use it:** This page updates itself every Monday from official U.S. House disclosures. Use the tabs to see the most bought and sold tickers, the most active members, and how long trades took to be reported.
+**How to use it:** This page updates itself every Monday from official U.S. House disclosures. Use the tabs to see the most bought and sold tickers, the most active members, and how long trades took to be reported. The Flags tab marks trades worth a closer look and says exactly why.
 
 A scheduled GitHub Actions job ([`weekly-report.yml`](.github/workflows/weekly-report.yml)) runs the tests, downloads the last 30 days of filings, builds the page with `python -m tracker --site`, and publishes it to GitHub Pages. If the House site is down that week, the job stops and last week's page stays up.
+
+## Flags: trades worth a closer look
+
+I built this tracker to see where members of Congress might be trading on information the public doesn't have. Disclosures can't prove that: they show what was traded and when, not what anyone knew. So the tracker doesn't accuse anyone. It **flags trades that match patterns researchers and journalists use to decide where to look**, and shows the exact reason next to each one.
+
+| Rule | A trade is flagged when | Data it uses |
+|---|---|---|
+| Large | The reported amount is $250,001 or more | The filing |
+| Options | It's an options trade (calls or puts) | The filing |
+| Cluster | 3 or more members made the same kind of trade in the same stock within 7 days | All filings in the period |
+| Committee | The member sits on a House committee that oversees the company's industry | Committee rosters ([congress-legislators](https://github.com/unitedstates/congress-legislators)) and SEC industry codes |
+| Price move | In the 30 days after the trade, the stock beat the S&P 500 by 10+ points after a buy, or trailed it by 10+ points after a sale | Daily prices (Stooq, needs a free key; skipped until one is set) |
+
+**The same rules run on every member's trades.** Nothing in [`tracker/flags.py`](tracker/flags.py) looks at a member's name or party, and a test checks that swapping names never changes a flag. Trades made by a spouse or dependent are labeled that way on the page.
+
+If an outside data source is down, the report still builds: that rule is skipped for the week and the page says so.
 
 ## Highlights
 
@@ -24,7 +40,8 @@ A scheduled GitHub Actions job ([`weekly-report.yml`](.github/workflows/weekly-r
 - **Parsing text that has no clean structure.** These PDFs aren't real tables, and rows wrap across lines. See the [Debugging log](#debugging-log) for how that was solved.
 - **Careful with someone else's server.** It caches every download, waits between requests, has timeouts and size caps, and is locked to one official site.
 - **Runs itself.** A weekly GitHub Actions job rebuilds and publishes the live report. No server, no cost.
-- **Tested without the internet.** 30 tests run on invented sample data, on every push, through GitHub Actions. That includes a test that a booby-trapped asset name can't inject code into the web page.
+- **Fair, checkable flags.** Five plain rules, the same for everyone, each with its reason shown, and a disclaimer that a flag is not evidence of wrongdoing.
+- **Tested without the internet.** 51 tests run on invented sample data, on every push, through GitHub Actions. That includes a test that a booby-trapped asset name can't inject code into the web page.
 - **Honest numbers.** Amounts are legally reported as ranges, so the report labels every dollar figure as an estimate.
 
 ## What you get
@@ -71,6 +88,8 @@ trades.csv + report.md
 | `tracker/sources.py` | Downloads the yearly index and each report from `disclosures-clerk.house.gov`. Caches everything locally, waits between requests and identifies itself with a User-Agent |
 | `tracker/parser.py` | Reads the trades out of a report's text |
 | `tracker/analysis.py` | Summary numbers, filing speed, CSV export and the Markdown report |
+| `tracker/flags.py` | The five flag rules. Pure logic with no network, so every rule is tested with invented trades |
+| `tracker/enrich.py` | Committee rosters, SEC industry codes and daily prices, each locked to its official host and allowed to fail without stopping the report |
 | `tracker/site.py` | The tabbed web page published to GitHub Pages. Every value from a filing is HTML-escaped, and a Content-Security-Policy allows only the page's own script |
 | `tracker/__main__.py` | Command line: filters by date, member and how many reports to download |
 | `tests/` | pytest suite. It uses invented sample data and never touches the internet |
@@ -144,13 +163,17 @@ Downloads go into `.cache/` and are reused on the next run, so each file is only
 
 ## Security
 
-- **No API keys, logins or paid services anywhere**, so there's nothing to steal and nothing to run up a bill.
-- **Locked to one website.** Downloads are allowed only over HTTPS from `disclosures-clerk.house.gov`. Every other address is refused before a connection is made, and that's covered by tests.
+- **No logins or paid services.** The only key is optional and free (Stooq, for the price flag). It lives in a GitHub Actions secret, never in the code, and is never printed or saved.
+- **Locked to a short list of official sites.** Filings come only from `disclosures-clerk.house.gov`; the flag data only from the congress-legislators site, `sec.gov` and Stooq. Every other address is refused before a connection is made, **redirects are checked against the same list**, and both are covered by tests.
 - **Path-traversal protection.** Values from the downloaded index (DocIDs, years) must be plain numbers before they're used in a file path, so a tampered file can't write outside the cache folder.
 - **Safe XML parsing** with `defusedxml`. Downloads and unzipping both have **size caps and timeouts**.
 - **Pinned dependencies**, checked with `pip-audit` (no known vulnerabilities). The code is scanned with `bandit` (no issues) and `detect-secrets` (nothing found).
 
 ## Limits, stated honestly
+
+- **A flag is not evidence of insider trading.** It's a pattern match that says where to look. Many flagged trades will have ordinary explanations.
+- **The committee match is approximate.** It pairs a committee with SEC industry codes, which don't map perfectly to what each committee oversees.
+- **Prices need a free Stooq key.** Until one is set as a GitHub secret, the price rule is skipped and the page says so.
 
 - **House only.** Senate filings live on a different site that requires accepting terms first. That's the next thing I'd add.
 - **Paper filings are skipped.** Some members file on paper, and those PDFs are scans with no text. The report counts how many were skipped. Reading them would take OCR.
